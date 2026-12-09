@@ -1,0 +1,175 @@
+# ============================================================
+#  obstacle_detection.yaml — نسخه اصلاح‌شده (کیفیت کامل)
+#  usage:
+#    ros2 run fusion_obstacle ground_segmentation_fusion_node \
+#      --ros-args --params-file ~/ros2_ws/src/fusion_obstacle/config/obstacle_detection.yaml
+#
+#  اصلاحات این نسخه:
+#    - enable_lidar1/2, enable_depth → حالت تک‌سنسوره برای اعتبارسنجی
+#      (کنار گذاشتن شک به فیوژن طبق جلسه با سوپروایزر)
+#    - max_sync_diff → کنترل هم‌زمانی stamp سنسورها قبل از فیوژن
+#      (قبلاً فقط «آخرین پیام» هر سنسور بدون بررسی زمانی ترکیب می‌شد)
+# ============================================================
+ground_segmentation_fusion_node:
+  ros__parameters:
+    # ── فیوژن ───────────────────────────────────────────────
+    algorithm: "csf"
+    lidar1_topic: "/airy1/points"
+    lidar2_topic: "/airy2/points"
+    depth_topic: "/camera/camera/depth/color/points"
+    target_frame: "base_link"
+
+    # ── انتخاب سنسورها (اعتبارسنجی تک‌سنسوره) ───────────────
+    enable_lidar1: true
+    enable_lidar2: true
+    enable_depth: true
+
+    # ── هم‌زمانی سنسورها ────────────────────────────────────
+    # حداکثر اختلاف stamp بین سنسورهای فعال؛ فریم‌های بدتر رد می‌شوند
+    # و در لاگ [SYNC] گزارش می‌شوند.  0 = کنترل خاموش (رفتار قبلی)
+    max_sync_diff: 0.0                         # [s] = کنترل هم‌زمانی خاموش
+
+    lidar_voxel_leaf: 0.05
+    depth_max_range: 3.0  # [m] برد مؤثر دوربین عمق
+    depth_voxel_leaf: 0.05
+    max_range: 12.0                        # [m] ROI crop — نقاط دور حذف می‌شوند
+    z_min_crop: -0.5             # [m] حذف نقاط پایین‌تر (کفِ سالن زیر سکو) — CSF/GPF به آن نیاز دارند
+    min_process_interval: 0.0              # [s] بنچمارک: بدون throttle تا هر فریم لیدار پردازش شود (۰.۱ دقیقاً = فریم‌های ۰.۰۹۹۹ s حذف می‌شدند)
+
+    # ── obstacle-cloud-level fusion ─────────────────────────
+    # true  = segmentation جداگانه برای هر سنسور، سپس ادغام obstacle cloudها
+    # false = رفتار قبلی: الحاق raw cloudها، سپس segmentation یک‌باره
+    fusion.segment_per_sensor: true
+    fusion.floor_plane_max_tilt_deg: 30.0   # صفحه کف نامعتبر با انحراف بیشتر رد می‌شود
+    fusion.floor_plane_max_offset: 1.0      # [m] حداکثر فاصله کف از z=0 در مبدأ
+
+    # تأیید مانع دوربین با لیدار: LiDAR-only قبول است، اما Camera-only فقط
+    # در صورت وجود شواهد obstacle لیدار در همان ناحیه وارد خروجی می‌شود.
+    # این منطق فقط در حالت fusion.segment_per_sensor=true اعمال می‌شود.
+    fusion.confirm_depth_with_lidar: true
+    fusion.depth_cluster_tolerance: 0.25        # [m] خوشه‌بندی نقاط obstacle دوربین
+    fusion.depth_min_cluster_points: 3          # حداقل نقاط خوشه دوربین
+    fusion.depth_confirm_radius_xy: 0.35        # [m] تطابق افقی با مانع لیدار
+    fusion.depth_confirm_max_dz: 0.30           # [m] حداکثر اختلاف ارتفاع
+    fusion.depth_confirm_min_lidar_points: 2    # حداقل نقاط لیدار برای تأیید
+
+    # ── PassThrough روی هر سنسور بعد از TF/ROI ───────────────
+    fusion.use_passthrough: true
+    fusion.passthrough_field: "z"
+    fusion.passthrough_min: -0.5
+    fusion.passthrough_max: 1.5
+    fusion.use_passthrough2: true
+    fusion.passthrough2_field: "x"
+    fusion.passthrough2_min: -5.0
+    fusion.passthrough2_max: -1.0
+    fusion.use_passthrough3: true
+    fusion.passthrough3_field: "y"
+    fusion.passthrough3_min: -1.0
+    fusion.passthrough3_max: 1.5
+
+    # ── CSF ─────────────────────────────────────────────────
+    # false = صحنه راست‌گرد (زمین پایین) — داده فیوژن فعلی
+    # true  = نصب معکوس سنسور (زمین بالا، نیاز به فلیپ z)
+    csf.invert_z: false
+    csf.class_threshold: 0.30      # [m] آستانه اصلی CSF
+    csf.low_band_min: 0.04         # [m] بازیابی موانع کم‌ارتفاع: فاصله از صفحه کف در [4cm, 30cm)
+    # با زمین در z≈0، بازهٔ پیش‌فرض passthrough [-2, 2] معتبر است و
+    # دیگر bypass نمی‌شود. برای باند تنگ‌تر روی کف:
+    # csf.passthrough_min_z: -0.3
+    # csf.passthrough_max_z:  0.3
+
+    # ── GEM (Grid Elevation Map) ─────────────────────────────
+    gem.invert_z: false             # صحنه راست‌گرد — elevation از min_z سلول
+    gem.lidar_height: 0.4           # [m] فقط برای فیلتر ارتفاع نقشه (±2 m)
+    gem.cell_size: 0.15             # [m]
+    gem.th_ground: 0.10
+    gem.low_band_min: 0.04         # [m] بازیابی موانع کم‌ارتفاع — هم‌تراز csf.low_band_min             # [m] از 0.15 کم شد — موانع ~10cm دیده شوند
+                                    #     (کوچک‌تر = زمین شکننده‌تر؛ برای صفحه 5cm: 0.06-0.08)
+    gem.th_height_diff: 0.30        # [m] اختلاف ارتفاع مجاز داخل سلول
+    gem.min_cell_points: 1
+    gem.smooth_radius: 1
+    gem.normal_k_search: 30
+    gem.normal_z_threshold: 0.85
+    gem.voxel_leaf_x: 0.05
+    gem.voxel_leaf_y: 0.05
+    gem.voxel_leaf_z: 0.02
+    gem.passthrough_min_z: -0.5     # باند کف در base_link (z≈0)
+    gem.passthrough_max_z: 0.5
+    gem.radius_search: 0.5
+    gem.min_neighbors: 2
+
+    # ── GPF (Ground Plane Fitting) ───────────────────────────
+    gpf.invert_z: false             # صحنه راست‌گرد — بذر از پایین‌ترین z
+    gpf.ground_z_hint: 0.0         # [m] ارتفاع مورد انتظار کف در base_link (پایه GPF)
+    gpf.num_iter: 5
+    gpf.num_lpr: 200                # (منسوخ — LPR با هیستوگرام z محاسبه می‌شود)
+    gpf.th_seeds: 0.40              # [m]
+    gpf.th_dist: 0.10
+    gpf.low_band_min: 0.04         # [m] بازیابی موانع کم‌ارتفاع — هم‌تراز csf.low_band_min               # [m] از 0.20 کم شد — موانع ~10cm دیده شوند
+                                    #     ⚠️ محدودیت ذاتی GPF: مانع کوتاه‌تر از th_dist
+                                    #     به زمین می‌چسبد (برای 5cm باید ~0.06 شود)
+    gpf.normal_k_search: 30
+    gpf.normal_z_threshold: 0.85
+    gpf.voxel_leaf_x: 0.05
+    gpf.voxel_leaf_y: 0.05
+    gpf.voxel_leaf_z: 0.02
+    gpf.passthrough_min_z: -0.5     # باند کف در base_link (z≈0)
+    gpf.passthrough_max_z: 0.5
+    gpf.radius_search: 0.5
+    gpf.min_neighbors: 2
+
+
+    # ── فیلتر چگالی پلاری (حذف نویز دوربین عمق) ─────────────
+    obs.use_polar_filter: true
+    obs.polar_radial_bin: 0.5      # [m]
+    obs.polar_angular_bin: 1.0     # [deg]
+    obs.polar_min_points: 2        # حداقل نقطه در همسایگی 3×3 سلول
+
+    # ── Adaptive Euclidean Clustering ───────────────────────
+    obs.adaptive_clustering: true
+    obs.cluster_eps_near: 0.15     # eps در فاصله صفر
+    obs.cluster_eps_slope: 0.02    # رشد eps با فاصله
+    obs.cluster_eps_max: 0.80      # سقف eps
+    obs.cluster_eps_fixed: 0.30    # eps ثابت (اگر adaptive=false)
+
+    # ── اندازه کلاستر ───────────────────────────────────────
+    obs.min_cluster_size: 10
+    obs.far_min_cluster_size: 3    # برای موانع دور (نقاط کم‌تر پذیرفته می‌شود)
+    obs.far_range: 2.5             # [m]
+    obs.max_cluster_size: 100000
+
+    # ── فیلتر ابعادی ────────────────────────────────────────
+    obs.min_obstacle_height: 0.04      # [m] هم‌تراز با low_band_min — جسم بازیابی‌شده دوباره رد نشود
+    obs.min_obstacle_height_far: 0.02  # [m] آستانه در برد دور (نقاط کم‌تر، نویز بیشتر)
+    obs.height_far_range: 3.0          # [m] رمپ خطی از آستانه نزدیک به آستانه دور
+    obs.use_floor_height_gate: true    # ارتفاع = بالاترین نقطه از صفحه کف، نه ضخامت OBB
+    obs.floor_z: 0.0                   # [m] fallback وقتی صفحه کف در دسترس نیست
+    obs.max_obstacle_height: 0.50  # [m] بلندتر = دیوار
+    obs.max_obstacle_width: 1.50   # [m]
+    obs.max_obstacle_volume: 1.0   # [m3]
+    obs.wall_aspect_ratio: 3.0     # حداکثر h/w
+    obs.wall_min_width: 1.0        # [m] تشخیص دیوار: پهن در هر دو جهت
+
+    # ── ردیابی ──────────────────────────────────────────────
+    obs.enable_tracking: true
+    obs.tracking_gate: 0.8         # [m] حداکثر جابجایی بین فریم‌ها
+    obs.track_max_age: 5           # فریم
+    obs.min_track_hits: 1          # 1 = خاموش؛ برای حذف روح در اجرای زنده 2 بگذار
+
+    # ── سایر ────────────────────────────────────────────────
+    obs.min_range: 0.2             # [m] ناحیه کور سنسور
+
+    # ── تشخیص شکل (صفحه چوبی / جعبه) ─────────────────────────
+    obs.enable_shape_classification: true
+    obs.board_thickness_max: 0.08   # [m] حداکثر ضخامت صفحه
+    obs.board_planarity_min: 0.75   # حداقل planarity
+    obs.board_min_area: 0.04        # [m2]
+    obs.box_min_dim: 0.10           # [m]
+    obs.box_max_dim: 1.50           # [m]
+    obs.keep_boards_only: false     # true = فقط صفحه‌ها
+    obs.keep_boxes_only: false      # true = فقط جعبه‌ها
+
+    # ── دیباگ (فقط برای ردیابی علت رد شدن مانع روشن کن) ──────
+    # true → لاگ [DEBUG] per-cluster با دلیل دقیق رد + تاپیک‌های
+    # /debug/obstacle_after_polar و /debug/rejected_clusters برای RViz
+    obs.debug_mode: true
